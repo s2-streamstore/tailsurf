@@ -3,3 +3,6 @@ packages:
 
 allowBuilds:
   esbuild: true
+
+# Wait 3 days before taking a new npm package version. Urgent fix: add <package>@<version> to minimumReleaseAgeExclude, then pnpm update -r <package>@<version>
+minimumReleaseAge: 4320
