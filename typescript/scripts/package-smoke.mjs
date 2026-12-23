@@ -35,6 +35,8 @@ try {
   await run("npm", [
     "install",
     "--ignore-scripts",
+    // The temp project has no lockfile, so apply the 3-day wait here too.
+    "--min-release-age=3",
     "--no-audit",
     "--no-fund",
     "@types/node@22",
