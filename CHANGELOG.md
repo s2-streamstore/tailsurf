@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [0.14.10](https://github.com/s2-streamstore/tailsurf/compare/v0.14.9...v0.14.10) - 2026-12-25
+
+### Added
+
+- *(cli)* host view-only terminals and report ready sessions as JSON ([#111](https://github.com/s2-streamstore/tailsurf/pull/111))
+
 ## [0.14.9](https://github.com/s2-streamstore/tailsurf/compare/v0.14.8...v0.14.9) - 2026-12-25
 
 ### Fixed
