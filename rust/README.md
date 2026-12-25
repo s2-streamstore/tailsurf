@@ -118,7 +118,9 @@ Management methods require an owner link secret. `list_links` returns one page. 
 
 REST mutations use idempotency keys. Use `create_stream_with_idempotency_key` or `create_link_with_idempotency_key` when a logical creation must survive process restarts.
 
-Transient REST failures, initial connections, and readers use `bounded_operation_attempts`. The SDK owns a jittered exponential backoff with a 200 ms base and a 2 s cap. An established durable writer uses that schedule without an attempt limit. Operations return `TsfClientError`. HTTP failures expose the status, request ID, retry hint, structured API code, and sequence mismatch details when the server provides them.
+Transient REST failures, initial connections, and readers use `bounded_operation_attempts` with jittered exponential backoff (200 ms base, 2 s cap). Established durable writers use the same schedule without an attempt limit.
+
+Operations return `TsfClientError`. HTTP failures include the status, request ID, retry hint, API error code, and sequence mismatch details when provided.
 
 `http_request_timeout` bounds HTTP requests and SSE opening handshakes. `websocket_connect_timeout` bounds WebSocket establishment. `websocket_progress_timeout` bounds authentication, sends, and append acknowledgements. Their defaults are 10 seconds, 10 seconds, and 30 seconds.
 

@@ -77,7 +77,7 @@ struct UpdateHintCheckCache {
 #[command(name = "tsf")]
 #[command(version, about = "Create, write, and read tail.surf streams")]
 #[command(
-    after_help = "Create a stream from piped input:\n  anything | tsf\n  anything | tsf new\n\nCapture a program in a new stream:\n  tsf new -- program\n\nHost a multiplayer web terminal:\n  tsf terminal\n  tsf terminal -- htop\n\nWrite to an existing stream:\n  anything | tsf write WRITE_LINK"
+    after_help = "Create a stream from piped input:\n  anything | tsf\n  anything | tsf new\n\nCapture a program in a new stream:\n  tsf new -- program\n\nHost a shared web terminal:\n  tsf terminal\n  tsf terminal -- htop\n\nWrite to an existing stream:\n  anything | tsf write WRITE_LINK"
 )]
 struct Cli {
     /// Tailsurf service origin.
@@ -97,7 +97,7 @@ struct Cli {
 enum Command {
     /// Create a stream and print its links.
     New(NewArgs),
-    /// Host a command in a multiplayer web terminal.
+    /// Host a command in a shared web terminal.
     Terminal(TerminalArgs),
     /// Write piped input or a program's output to an existing stream.
     Write(WriteArgs),
@@ -1979,7 +1979,7 @@ fn print_created_link(
     );
     println!("  Link     {url}");
     println!("  Link ID  {}", credential.link_id);
-    println!("Link is shown once. Revoke it with the id above.");
+    println!("Link is shown once. Revoke it with the Link ID above.");
     Ok(())
 }
 

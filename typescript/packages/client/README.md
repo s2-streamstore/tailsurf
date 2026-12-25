@@ -132,7 +132,9 @@ REST mutations use idempotency keys. Pass a caller-owned key as the second argum
 await client.createStream(request, { idempotencyKey });
 ```
 
-Transient REST failures, initial connections, and readers use `boundedOperationAttempts`. The SDK owns a jittered exponential backoff with a 200 ms base and a 2 s cap. An established durable writer uses that schedule without an attempt limit. Client failures extend `TsfClientError`. HTTP failures are `TsfHttpError` and include the status, request ID, retry hint, and structured API code when the server provides them.
+Transient REST failures, initial connections, and readers use `boundedOperationAttempts` with jittered exponential backoff (200 ms base, 2 s cap). Established durable writers use the same schedule without an attempt limit.
+
+Client failures extend `TsfClientError`. HTTP failures are `TsfHttpError` and include the status, request ID, retry hint, and API error code when provided.
 
 `httpRequestTimeoutMs` bounds HTTP requests and SSE opening handshakes. `webSocketConnectTimeoutMs` bounds WebSocket establishment. `webSocketProgressTimeoutMs` bounds authentication, sends, and append acknowledgements. Their defaults are 10 seconds, 10 seconds, and 30 seconds.
 
