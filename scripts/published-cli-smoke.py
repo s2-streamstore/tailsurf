@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the published tailsurf CLI and smoke it against a Tailsurf API."""
+"""Smoke-test a Tailsurf CLI binary against a Tailsurf API."""
 
 from __future__ import annotations
 
@@ -36,7 +36,11 @@ def main() -> int:
     require(args.origin, "TSF_ORIGIN or --origin")
 
     with tempfile.TemporaryDirectory(prefix="tsf-published-cli-") as temp_dir:
-        tsf_bin = install_published_cli(args.version, pathlib.Path(temp_dir))
+        tsf_bin = (
+            str(args.binary.resolve(strict=True))
+            if args.binary
+            else install_published_cli(args.version, pathlib.Path(temp_dir))
+        )
         run_command([tsf_bin, "--help"], "tsf --help")
         created = create_stream(tsf_bin, args.origin)
         message = f"tailsurf published cli smoke {int(time.time())}\n".encode()
@@ -78,10 +82,16 @@ def main() -> int:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Install tailsurf-cli from crates.io and run new/write/replay/delete against a Tailsurf API."
+        description="Run new/write/replay/delete against a Tailsurf API."
     )
     parser.add_argument("--origin", default=os.environ.get("TSF_ORIGIN"))
-    parser.add_argument("--version", default=os.environ.get("TSF_CLI_VERSION") or workspace_version())
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument(
+        "--version",
+        default=os.environ.get("TSF_CLI_VERSION") or workspace_version(),
+        help="Version of tailsurf-cli to install from crates.io.",
+    )
+    source.add_argument("--binary", type=pathlib.Path, help="Test an existing tsf executable.")
     return parser.parse_args()
 
 
@@ -115,16 +125,7 @@ def create_stream(tsf_bin: str, origin: str) -> CreatedStream:
     result = run_tsf(
         tsf_bin,
         origin,
-        [
-            "new",
-            "--json",
-            "--link",
-            "owner=Smoke owner",
-            "--link",
-            "write=Smoke writer",
-            "--link",
-            "read=Smoke reader",
-        ],
+        ["new", "--json", "--link", "writer=write"],
         "tsf new --json",
     )
     return parse_created_stream(result.stdout)

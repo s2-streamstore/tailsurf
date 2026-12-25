@@ -8,13 +8,15 @@ Release-plz opens or updates a Rust SDK and CLI release PR after relevant change
 
 Merging the release PR publishes `tailsurf` first and then `tailsurf-cli`. Release-plz creates one `vX.Y.Z` tag. It sends a repository dispatch for the binary release. Repository dispatch always loads the release workflow from the default branch.
 
+The workflow packages both crates with the committed lockfile and the seven-day cooldown. Only the publish step relaxes Cargo's age check so the CLI can use the newly published SDK.
+
 Dist creates one GitHub release for the tag. It builds `tsf` for Apple Silicon and Intel macOS, ARM64 and x86-64 musl Linux, and x86-64 Windows.
 
 The release contains versioned archives, shell and PowerShell installers, SHA-256 checksums, and GitHub artifact attestations. Older tags and assets remain available for rollback and CI pinning.
 
 The installer routes on `tail.surf` redirect to the latest public GitHub release. Homebrew distribution is not configured.
 
-Publishing uses crates.io trusted publishing. Both crates trust the `s2-streamstore/tailsurf` repository, the `release-plz.yml` workflow, and the `crates-io` GitHub environment.
+Publishing uses crates.io trusted publishing. Both crates trust the `s2-streamstore/tailsurf` repository, the `publish-crates.yml` workflow, and the `crates-io` GitHub environment.
 
 ## Protocol and service upgrades
 
@@ -103,3 +105,5 @@ After a release, wait until `tailsurf-cli` is visible in the crates.io index. Th
 ```sh
 TSF_ORIGIN=https://tail.surf python3 scripts/published-cli-smoke.py
 ```
+
+To test a downloaded release archive, extract it and pass `--binary /path/to/tsf`. The smoke test creates a private stream, writes a record, verifies replay, and deletes the stream.
