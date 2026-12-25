@@ -105,3 +105,5 @@ After a release, wait until `tailsurf-cli` is visible in the crates.io index. Th
 ```sh
 TSF_ORIGIN=https://tail.surf python3 scripts/published-cli-smoke.py
 ```
+
+To test a downloaded release archive, extract it and pass `--binary /path/to/tsf`. The smoke test creates a private stream, writes a record, verifies replay, and deletes the stream.
