@@ -6,7 +6,7 @@
   "engines": {
     "node": ">=24 <27"
   },
-  "packageManager": "pnpm@11.21.0",
+  "packageManager": "pnpm@12.30.1",
   "scripts": {
     "build": "pnpm --recursive build",
     "changeset": "changeset",
@@ -19,13 +19,13 @@
     "typecheck": "tsc --project tsconfig.json --noEmit"
   },
   "devDependencies": {
-    "@changesets/cli": "^3.0.1",
-    "@playwright/test": "^1.62.1",
-    "@types/node": "^26.2.0",
+    "@changesets/cli": "^3.2.0",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
-    "oxlint": "^1.78.0",
-    "oxlint-tsgolint": "^7.0.2001",
-    "typescript": "^7.0.2",
-    "vitest": "^4.1.10"
+    "oxlint": "^1.99.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }

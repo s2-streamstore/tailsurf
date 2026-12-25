@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, num::NonZeroU16};
 
 use tailsurf::{
     TERMINAL_CHECKPOINT_EVENT_HEADER_BYTES, TERMINAL_CHECKPOINT_RECORD_INTERVAL,
@@ -8,6 +8,10 @@ use tailsurf::{
 const CHECKPOINT_BYTE_INTERVAL: usize = 256 * 1024;
 const MAX_CHECKPOINT_STATE_BYTES: usize =
     MAX_RECORD_PAYLOAD_BYTES - TERMINAL_CHECKPOINT_EVENT_HEADER_BYTES;
+
+fn dimension(value: u16) -> NonZeroU16 {
+    NonZeroU16::new(value).expect("initial and resized terminal dimensions are validated")
+}
 
 pub(super) struct TerminalStateCheckpoint {
     pub(super) columns: u16,
@@ -31,8 +35,8 @@ impl TerminalCheckpointEmitter {
     pub(super) fn new(columns: u16, rows: u16) -> Self {
         Self {
             parser: vt100::Parser::new_with_callbacks(
-                rows,
-                columns,
+                dimension(rows),
+                dimension(columns),
                 0,
                 CheckpointCallbacks::default(),
             ),
@@ -84,22 +88,17 @@ impl TerminalCheckpointEmitter {
     }
 
     pub(super) fn resize(&mut self, columns: u16, rows: u16) -> Option<TerminalStateCheckpoint> {
+        let (rows, columns) = (dimension(rows), dimension(columns));
         if self.parser.screen().size() != (rows, columns) {
-            let alternate_screen = self.parser.screen().alternate_screen();
-            if alternate_screen && self.can_compact() {
-                if let Some(restore) = &mut self.alternate_restore {
-                    if !restore.resize(columns, rows) {
-                        self.restore_state = None;
-                        self.compatibility.reject();
-                    }
-                } else {
-                    self.restore_state = None;
-                }
-            } else if alternate_screen || !self.can_compact() {
-                self.restore_state = None;
+            self.parser.set_size(rows, columns);
+            self.restore_state = None;
+            if self.can_compact()
+                && let Some(restore) = &mut self.alternate_restore
+                && !restore.refresh_primary(self.parser.screen())
+            {
+                self.compatibility.reject();
             }
         }
-        self.parser.screen_mut().set_size(rows, columns);
         self.pending_records = self.pending_records.saturating_add(1);
         self.flush()
     }
@@ -173,16 +172,9 @@ impl TerminalCheckpointEmitter {
                 if !self.parser.screen().alternate_screen() {
                     self.compatibility.reject();
                 }
-                self.alternate_restore = primary_state.and_then(|primary_state| {
-                    self.parser.screen().alternate_screen().then(|| {
-                        let (rows, columns) = self.parser.screen().size();
-                        AlternateRestore {
-                            primary_state,
-                            columns,
-                            rows,
-                            mode,
-                        }
-                    })
+                self.alternate_restore = primary_state.map(|primary_state| AlternateRestore {
+                    primary_state,
+                    mode,
                 });
                 self.rebase_restore_state();
             }
@@ -222,16 +214,16 @@ impl TerminalCheckpointEmitter {
                     + restore.mode.enter_sequence().len()
                     + active_state.len(),
             );
-            state.extend_from_slice(&restore.primary_state);
+            state.extend_from_slice(restore.primary_state.as_bytes());
             state.extend_from_slice(restore.mode.enter_sequence());
-            state.extend_from_slice(&active_state);
+            state.extend_from_slice(active_state.as_bytes());
             state
         } else {
-            self.parser.screen().state_formatted()
+            self.parser.screen().state_formatted().into_bytes()
         };
         self.compatibility.append_passthrough_modes(&mut state);
 
-        (state.len() <= MAX_CHECKPOINT_STATE_BYTES).then_some((columns, rows, state))
+        (state.len() <= MAX_CHECKPOINT_STATE_BYTES).then_some((columns.get(), rows.get(), state))
     }
 
     fn rebase_restore_state(&mut self) {
@@ -283,24 +275,25 @@ enum AlternateTransition {
 }
 
 struct AlternateRestore {
-    primary_state: Vec<u8>,
-    columns: u16,
-    rows: u16,
+    primary_state: String,
     mode: AlternateScreenMode,
 }
 
 impl AlternateRestore {
-    fn resize(&mut self, columns: u16, rows: u16) -> bool {
-        let mut parser = vt100::Parser::new(self.rows, self.columns, 0);
-        parser.process(&self.primary_state);
-        parser.screen_mut().set_size(rows, columns);
+    fn refresh_primary(&mut self, screen: &vt100::Screen) -> bool {
+        // Resizing depends on scrollback depth, which a formatted snapshot omits.
+        // Leave the alternate screen on a copy to recover the resized primary grid.
+        let mut parser = vt100::Parser::default();
+        *parser.screen_mut() = screen.clone();
+        parser.process(match self.mode {
+            AlternateScreenMode::Switch47 | AlternateScreenMode::Switch1047 => b"\x1b[?47l",
+            AlternateScreenMode::SaveCursor => b"\x1b[?1049l",
+        });
         let state = parser.screen().state_formatted();
         if state.len() > MAX_CHECKPOINT_STATE_BYTES {
             return false;
         }
         self.primary_state = state;
-        self.columns = columns;
-        self.rows = rows;
         true
     }
 }
@@ -566,6 +559,18 @@ mod tests {
     }
 
     #[test]
+    fn checkpoint_returns_to_the_shell_prompt_after_shrinking_and_growing() {
+        let mut emitter = TerminalCheckpointEmitter::new(20, 4);
+        emitter.process(b"first\r\nsecond\r\nthird\r\n$ \x1b[?1049htop");
+        emitter.resize(20, 2);
+        let checkpoint = emitter.resize(20, 4).expect("resized checkpoint");
+        let mut restored = restore_and_assert_checkpoint(&checkpoint, &emitter);
+
+        restored.process(b"\x1b[?1049lexit");
+        assert_eq!(restored.screen().contents(), "\n\nthird\n$ exit");
+    }
+
+    #[test]
     fn checkpoint_preserves_modern_input_and_reporting_modes() {
         let mut emitter = TerminalCheckpointEmitter::new(80, 24);
         emitter.process(b"screen\x1b[?1004;1016;2031;2048;5522;7727;9001h");
@@ -660,7 +665,8 @@ mod tests {
         checkpoint: &TerminalStateCheckpoint,
         emitter: &TerminalCheckpointEmitter,
     ) -> vt100::Parser {
-        let mut restored = vt100::Parser::new(checkpoint.rows, checkpoint.columns, 0);
+        let mut restored =
+            vt100::Parser::new(dimension(checkpoint.rows), dimension(checkpoint.columns), 0);
         restored.process(&checkpoint.state);
         assert_eq!(
             restored.screen().state_formatted(),
