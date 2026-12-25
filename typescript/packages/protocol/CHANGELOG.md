@@ -1,5 +1,11 @@
 # @tailsurf/protocol
 
+## 0.6.1
+
+### Patch Changes
+
+- a876a8e: Update Zod to 4.6.7 for protocol validation.
+
 ## 0.6.0
 
 ### Minor Changes
