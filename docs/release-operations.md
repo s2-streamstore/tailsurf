@@ -42,7 +42,9 @@ Axoupdater is embedded in `tsf`. Direct installations use the dist installer rec
 
 `tsf update` and `tsf update --check` contact GitHub Releases. The installer receipt stays local.
 
-After a successful service command against `https://tail.surf`, an installer-owned binary may check GitHub Releases and print a generic hint. The check runs only when stderr is a terminal. Successful checks run at most once per 24 hours. Failed checks retry after one hour. Each request times out after three seconds. Failures are ignored. The cache attempt happens before the request, so an unwritable cache disables the check. `CI`, `TSF_NO_UPDATE_CHECK`, and `DO_NOT_TRACK` disable automatic checks. The hint never installs an update.
+After a successful service command against `https://tail.surf`, an installer-owned binary may check GitHub Releases and print an update hint. The check runs only when stderr is a terminal, at most once per 24 hours on success and once per hour after failure.
+
+Each check times out after three seconds, ignores errors, and never installs an update. The cache write runs before the network request, so an unwritable cache disables checks. `CI`, `TSF_NO_UPDATE_CHECK`, and `DO_NOT_TRACK` disable automatic checks.
 
 The updater refuses installations it does not own. Cargo installations remain owned by Cargo. Other package-manager installations remain owned by their package manager.
 

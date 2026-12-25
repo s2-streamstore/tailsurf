@@ -1,6 +1,6 @@
 # tailsurf
 
-Alias for [`@tailsurf/client`](https://www.npmjs.com/package/@tailsurf/client), the TypeScript client for [tail.surf](https://tail.surf) live transcript streams.
+Alias for [`@tailsurf/client`](https://www.npmjs.com/package/@tailsurf/client), the TypeScript client for [tail.surf](https://tail.surf) streams.
 
 `npm install tailsurf` and `npm install @tailsurf/client` provide the same API:
 

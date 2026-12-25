@@ -1,18 +1,18 @@
 # tail.surf (`tsf`)
 
-[tail.surf](https://tail.surf) is a streaming gist for live work and agent conversations.
+[tail.surf](https://tail.surf) is a streaming gist for terminals, logs, and agents.
 
-Each stream gets a stable URL that can be concurrently written to, read from anywhere, and tailed in real-time.
+Each stream gets a stable URL that can be written to concurrently, read from anywhere, and tailed in real time.
 
 Free to start with no sign-up required.
 
-Use it to stream sandbox output, build output, deploy logs, sandbox sessions, or agent-to-agent messages. For example:
+Use it to stream build output, deploy logs, sandbox sessions, or agent messages:
 
 - Share long-running command output without keeping an SSH session, sandbox, or terminal attached.
-- Give agents a reliable async channel with durable catch-up.
-- Turn build, test, deploy, and debugging output into a permalink that can be inspected in real-time or after the fact.
+- Give agents a durable async channel with catch-up and replay.
+- Turn build, test, deploy, and debugging output into a link you can inspect live or later.
 
-Open [tail.surf](https://tail.surf) for the scrubbable live transcript, or install the `tsf` CLI below.
+Open [tail.surf](https://tail.surf) for the web UI, or install the `tsf` CLI below.
 
 ## Install
 
@@ -48,7 +48,9 @@ Check without installing:
 tsf update --check
 ```
 
-Installer-owned binaries may contact GitHub Releases and print an update hint after a successful interactive command against `https://tail.surf`. Successful checks run at most once per day. Failed checks retry after one hour. Each request waits at most three seconds and never installs an update. Set `TSF_NO_UPDATE_CHECK` or `DO_NOT_TRACK` to disable hints. CI and non-interactive commands do not check.
+Installer-owned binaries may check GitHub Releases and print an update hint after a successful interactive command against `https://tail.surf`. Successful checks run at most once per day, and failed checks retry after one hour.
+
+Each check waits at most three seconds and never installs an update. Set `TSF_NO_UPDATE_CHECK` or `DO_NOT_TRACK` to disable hints. CI and non-interactive commands do not check.
 
 Installations owned by a package manager do not check or print the hint. Cargo users rerun `cargo install tailsurf-cli --locked`. cargo-binstall users rerun `cargo binstall tailsurf-cli`.
 
@@ -77,7 +79,7 @@ Streams expire after 10 days by default. Their complete history remains readable
 
 `tsf new` prints the title, Stream ID, expiry, and initial links. Private streams get a read link and an owner link. Public streams get a public URL and an owner link. The title is optional.
 
-Create custom links with `--link LINK_ID=PERMISSION`. Link IDs are short semantic names such as `deploy-bot`. Permissions are `read`, `write`, `read-write`, and `owner`. The short forms `r`, `w`, `rw`, and `o` are also accepted. A stream may have up to three initial links, including defaults. Links are shown once.
+Create custom links with `--link LINK_ID=PERMISSION`. Link IDs are short names such as `deploy-bot`. Permissions are `read`, `write`, `read-write`, and `owner` (or `r`, `w`, `rw`, and `o`). A stream may have up to three initial links, including defaults. Links are shown once.
 
 Stream command output into a new stream:
 
@@ -97,7 +99,7 @@ Run a command through `tsf` when you want `tsf` to propagate the command exit st
 tsf new -- make test
 ```
 
-Host a multiplayer web terminal. Run your shell, choose an interactive program, or share a command for people to watch.
+Host a shared web terminal. Run your shell, choose an interactive program, or share a command for people to watch.
 
 ```sh
 tsf terminal
@@ -114,7 +116,9 @@ Observers can watch live or replay the recording until it expires. Sessions are 
 
 Use `--view-only -- COMMAND` to skip creating a controller link. Choose a command that can run without input.
 
-The CLI prints session details once the host is ready. Pass `--json` to get one object on stdout. Private sessions include an `observer` link in `links`. Public sessions have a `public_url` instead. Interactive sessions also include a `controller` link. The CLI returns the command's exit status after saving the output.
+The CLI prints session details once the host is ready. Pass `--json` to print one JSON object on stdout.
+
+Private sessions include an `observer` link in `links`; public sessions include `public_url` instead. Interactive sessions also include a `controller` link. The CLI exits with the command's status after saving all output.
 
 Pass `--show-owner-link` to include the private owner link in either format. Keep it for administration. It grants full control even in view-only sessions and lets you manage access, renew the session, or delete it.
 
