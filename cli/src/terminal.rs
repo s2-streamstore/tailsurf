@@ -14,7 +14,7 @@ use tailsurf::{
     ReadStart, StreamId, StreamKind, StreamTitle, TerminalInputEvent, TerminalOutputEvent,
     TsfClient, TsfWriter, WriterId, decode_terminal_input, encode_terminal_output,
     protocol::{
-        rest::{CreateStreamRequest, Visibility},
+        rest::{CreateStreamRequest, CreateStreamResponse, Visibility},
         ws::frame::PartHeader,
     },
     validate_terminal_size,
@@ -50,9 +50,15 @@ pub(super) struct TerminalArgs {
     /// Allow anonymous observers.
     #[arg(long)]
     public: bool,
+    /// Share a command without creating a controller link. Requires -- COMMAND.
+    #[arg(long, requires = "command")]
+    view_only: bool,
     /// Print the owner link for later administration. Keep it private.
     #[arg(long)]
     show_owner_link: bool,
+    /// Print one JSON object when the terminal is ready.
+    #[arg(long)]
+    json: bool,
     #[arg(
         long,
         value_name = "DURATION",
@@ -77,10 +83,10 @@ pub(super) async fn run(origin: Url, args: TerminalArgs) -> eyre::Result<()> {
     } else {
         Visibility::Private
     };
-    let mut links = vec![
-        initial_link("owner", LinkPermissions::owner())?,
-        initial_link("controller", LinkPermissions::read_write())?,
-    ];
+    let mut links = vec![initial_link("owner", LinkPermissions::owner())?];
+    if !args.view_only {
+        links.push(initial_link("controller", LinkPermissions::read_write())?);
+    }
     if matches!(visibility, Visibility::Private) {
         links.push(initial_link("observer", LinkPermissions::read())?);
     }
@@ -101,47 +107,23 @@ pub(super) async fn run(origin: Url, args: TerminalArgs) -> eyre::Result<()> {
         .iter()
         .find(|link| link.permissions.allows_owner())
         .context("created terminal did not include an owner link")?;
-    let owner_link = resource_link(
-        &created.web_origin,
-        &created.stream_id,
-        created.kind,
-        owner.permissions,
-        &owner.secret,
-    )
-    .context("failed to build terminal owner link")?;
-    let owner_secret = owner.secret.clone();
-    let stream_id = created.stream_id;
-    let cleanup_client = client.clone();
-    let cleanup_owner_secret = owner_secret.clone();
-    if let Err(error) = print_created_stream(&created, false, args.show_owner_link) {
-        cleanup_failed_start(
-            &cleanup_client,
-            &stream_id,
-            &cleanup_owner_secret,
-            &owner_link,
-        )
-        .await;
-        return Err(error);
-    }
-    let mut started = false;
+    let mut announced = false;
     let result = host(
-        client,
-        stream_id,
-        owner_secret,
+        &client,
+        created.stream_id,
+        owner.secret.clone(),
         args.columns,
         args.rows,
         args.command,
-        &mut started,
+        || {
+            print_created_stream(&created, args.json, args.show_owner_link)?;
+            announced = true;
+            Ok(())
+        },
     )
     .await;
-    if result.is_err() && !started {
-        cleanup_failed_start(
-            &cleanup_client,
-            &stream_id,
-            &cleanup_owner_secret,
-            &owner_link,
-        )
-        .await;
+    if result.is_err() && !announced {
+        cleanup_failed_start(&client, &created, &owner.secret, args.show_owner_link).await;
     }
     if result
         .as_ref()
@@ -150,6 +132,42 @@ pub(super) async fn run(origin: Url, args: TerminalArgs) -> eyre::Result<()> {
         exit_interrupted();
     }
     result
+}
+
+pub(super) fn print_ready(
+    created: &CreateStreamResponse,
+    links: &[(&str, LinkPermissions, Url)],
+) -> eyre::Result<()> {
+    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    writeln!(out, "Terminal ready  {}", created.stream_id)?;
+    if let Some(title) = &created.title {
+        writeln!(out, "Title: {title}")?;
+    }
+    writeln!(out, "Expires: {}", created.expires_at)?;
+
+    let mut interactive = false;
+    for (_, permissions, url) in links {
+        let role = if permissions.allows_owner() {
+            "Owner (full control and administration, keep private)"
+        } else if permissions.allows_write() {
+            interactive = true;
+            "Controller (anyone with this link can run commands on this machine)"
+        } else if created.visibility == Visibility::Public {
+            "Public observer (anyone can watch live or replay)"
+        } else {
+            "Observer (watch live or replay)"
+        };
+        writeln!(out, "\n{role}\n  {url}")?;
+    }
+    writeln!(out)?;
+    if interactive {
+        write!(out, "Type in the browser. ")?;
+    } else {
+        write!(out, "No controller link was created. ")?;
+    }
+    writeln!(out, "Press Ctrl-C here to stop the command.")?;
+    out.flush()?;
+    Ok(())
 }
 
 #[derive(Debug)]
@@ -165,10 +183,11 @@ impl std::error::Error for TerminalStartupInterrupted {}
 
 async fn cleanup_failed_start(
     client: &TsfClient,
-    stream_id: &StreamId,
+    created: &CreateStreamResponse,
     owner_secret: &LinkSecret,
-    owner_link: &Url,
+    show_owner_link: bool,
 ) {
+    let stream_id = &created.stream_id;
     match client.delete_stream(stream_id, owner_secret).await {
         Ok(()) => {
             eprintln!("Removed terminal {stream_id} after startup failed. It cannot be recovered.");
@@ -177,7 +196,17 @@ async fn cleanup_failed_start(
             eprintln!(
                 "Terminal {stream_id} may still be active because startup cleanup failed: {error}"
             );
-            eprintln!("Delete it with this private owner link: {owner_link}");
+            if show_owner_link
+                && let Ok(owner_link) = resource_link(
+                    &created.web_origin,
+                    stream_id,
+                    created.kind,
+                    LinkPermissions::owner(),
+                    owner_secret,
+                )
+            {
+                eprintln!("Delete it with this private owner link: {owner_link}");
+            }
         }
     }
 }
@@ -567,13 +596,13 @@ async fn enqueue_final_output(
 }
 
 async fn host(
-    client: TsfClient,
+    client: &TsfClient,
     stream_id: StreamId,
     owner_secret: LinkSecret,
     columns: u16,
     rows: u16,
     command: Vec<String>,
-    started: &mut bool,
+    announce: impl FnOnce() -> eyre::Result<()>,
 ) -> eyre::Result<()> {
     let mut input_options = ReadOptions::new(stream_id).with_link_secret(owner_secret.clone());
     input_options.start = Some(ReadStart::SeqNum(0));
@@ -632,20 +661,24 @@ async fn host(
         })
         .await
         .map_err(|_| eyre!("terminal output publisher stopped"))?;
+    // Keep the listener active while announcing the session and starting PTY workers.
+    let ctrl_c = tokio::signal::ctrl_c();
+    tokio::pin!(ctrl_c);
     tokio::select! {
-        confirmation = &mut started_rx => {
-            confirmation.context("terminal output publisher stopped before startup was durable")?;
-            *started = true;
-        }
-        result = output_task.handle() => {
-            finish_output_task(result)?;
-            bail!("terminal output publisher stopped before startup was durable");
-        }
-        interrupt = tokio::signal::ctrl_c() => {
+        biased;
+        interrupt = &mut ctrl_c => {
             interrupt.context("failed to listen for interrupt signal")?;
             output_task.abort();
             stop_child(&mut child_guard).await?;
             return Err(TerminalStartupInterrupted.into());
+        }
+        confirmation = &mut started_rx => {
+            confirmation.context("terminal output publisher stopped before startup was durable")?;
+            announce()?;
+        }
+        result = output_task.handle() => {
+            finish_output_task(result)?;
+            bail!("terminal output publisher stopped before startup was durable");
         }
     }
 
@@ -823,13 +856,14 @@ async fn host(
             _ = heartbeat.tick(), if exit_status.is_none() && pending_output.is_empty() => {
                 pending_output.push_heartbeat();
             }
-            interrupt = tokio::signal::ctrl_c(), if exit_status.is_none() => {
+            interrupt = &mut ctrl_c, if exit_status.is_none() => {
                 interrupt.context("failed to listen for interrupt signal")?;
                 if interrupted {
                     output_task.abort();
                     exit_interrupted();
                 }
                 interrupted = true;
+                ctrl_c.set(tokio::signal::ctrl_c());
                 stop_child(&mut child_guard).await?;
             }
         }

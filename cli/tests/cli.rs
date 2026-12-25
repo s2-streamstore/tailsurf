@@ -42,6 +42,8 @@ use tokio::{
 };
 use url::Url;
 
+mod terminal;
+
 const TEST_STREAM_LINK: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const TEST_STREAM_ID: &str = "0123456789abcdefghjkmnpqrstvwxyz";
 
