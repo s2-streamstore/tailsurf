@@ -97,26 +97,26 @@ Run a command through `tsf` when you want `tsf` to propagate the command exit st
 tsf new -- make test
 ```
 
-Host an interactive command in a multiplayer web terminal:
+Host a multiplayer web terminal. Run your shell, choose an interactive program, or share a command for people to watch.
 
 ```sh
 tsf terminal
 tsf terminal -- htop
-tsf terminal --public -- bash
-tsf terminal --show-owner-link
+tsf terminal --view-only -- make test
+tsf terminal --public --view-only --json -- make test
 ```
 
-The command runs in a local PTY. The hosted service does not run it.
+The command runs in a local PTY on your machine. Open the controller link to type in the browser. Press Ctrl-C in the hosting terminal to stop the command. Closing the browser leaves it running.
 
-Private sessions print separate observer and controller links. Public sessions print a public observer URL plus a controller link.
+**Only share the controller link with people you trust to run commands on your machine.** Controllers can type, paste, and resize the shared terminal.
 
-Pass `--show-owner-link` to print the private owner link for later administration. The owner link can change visibility, manage links, update metadata, and delete the session.
+Observers can watch live or replay the recording until it expires. Sessions are private by default. Use `--public` to let anyone with the public URL watch.
 
-Observers see terminal output. Controllers can also send input and resize the PTY. Only an owner can publish terminal output. `tsf terminal` is the normal host.
+Use `--view-only -- COMMAND` to skip creating a controller link. Choose a command that can run without input.
 
-Terminal output is durable. The browser timeline can pause, seek, and replay it. Input is enabled only at the live edge.
+The CLI prints session details once the host is ready. Pass `--json` to get one object on stdout. Private sessions include an `observer` link in `links`. Public sessions have a `public_url` instead. Interactive sessions also include a `controller` link. The CLI returns the command's exit status after saving the output.
 
-Closing a browser does not stop the command. Ctrl-C in the host stops it.
+Pass `--show-owner-link` to include the private owner link in either format. Keep it for administration. It grants full control even in view-only sessions and lets you manage access, renew the session, or delete it.
 
 By default, `tsf new` creates a transcript stream. It makes input line boundaries record boundaries:
 

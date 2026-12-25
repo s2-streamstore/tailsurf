@@ -1847,49 +1847,60 @@ fn print_created_stream(
     json: bool,
     show_owner_link: bool,
 ) -> eyre::Result<()> {
-    let web_origin = &created.web_origin;
+    let mut links = created
+        .links
+        .iter()
+        .filter(|credential| show_owner_link || !credential.permissions.allows_owner())
+        .map(|credential| {
+            Ok((
+                credential.link_id.as_str(),
+                credential.permissions,
+                resource_link(
+                    &created.web_origin,
+                    &created.stream_id,
+                    created.kind,
+                    credential.permissions,
+                    &credential.secret,
+                )?,
+            ))
+        })
+        .collect::<Result<Vec<_>, tailsurf::stream_url::StreamLinkError>>()?;
+    let public_url = match created.visibility {
+        Visibility::Public => Some(public_resource_url(
+            &created.web_origin,
+            &created.stream_id,
+            created.kind,
+        )?),
+        Visibility::Private => None,
+    };
+
     if json {
-        let output = CreatedStreamOutput {
+        return print_json(&CreatedStreamOutput {
             stream_id: created.stream_id.to_string(),
             kind: created.kind.as_str(),
-            title: created
-                .title
-                .as_ref()
-                .map(|title| title.as_str().to_owned()),
+            title: created.title.as_ref().map(ToString::to_string),
             visibility: created.visibility.as_str(),
             expires_at: created.expires_at.clone(),
-            links: created
-                .links
-                .iter()
-                .map(|credential| {
-                    Ok(CreatedLinkOutput {
-                        link_id: credential.link_id.to_string(),
-                        permissions: permission_label(credential.permissions),
-                        url: resource_link(
-                            web_origin,
-                            &created.stream_id,
-                            created.kind,
-                            credential.permissions,
-                            &credential.secret,
-                        )?
-                        .to_string(),
-                    })
+            links: links
+                .into_iter()
+                .map(|(id, permissions, url)| CreatedLinkOutput {
+                    link_id: id.to_owned(),
+                    permissions: permission_label(permissions),
+                    url: url.into(),
                 })
-                .collect::<Result<Vec<_>, tailsurf::stream_url::StreamLinkError>>()?,
-            public_url: match created.visibility {
-                Visibility::Public => Some(
-                    public_resource_url(web_origin, &created.stream_id, created.kind)?.to_string(),
-                ),
-                Visibility::Private => None,
-            },
-        };
-        return print_json(&output);
+                .collect(),
+            public_url: public_url.map(Into::into),
+        });
     }
 
+    if let Some(url) = public_url {
+        links.push(("Public", LinkPermissions::read(), url));
+    }
+    links.sort_by_key(|(_, permissions, _)| permission_rank(*permissions));
     let resource = match created.kind {
         StreamKind::Transcript => "transcript stream",
         StreamKind::Bytes => "byte stream",
-        StreamKind::Terminal => "terminal",
+        StreamKind::Terminal => return terminal::print_ready(created, &links),
     };
     println!(
         "Created {} {resource} {}",
@@ -1903,47 +1914,22 @@ fn print_created_stream(
             .map_or_else(|| format!("Untitled {resource}"), ToString::to_string)
     );
     println!("Expires: {}", created.expires_at);
-    let mut links = created
-        .links
-        .iter()
-        .filter(|credential| show_owner_link || !credential.permissions.allows_owner())
-        .map(|credential| {
-            Ok((
-                credential.link_id.as_str(),
-                credential.permissions,
-                resource_link(
-                    web_origin,
-                    &created.stream_id,
-                    created.kind,
-                    credential.permissions,
-                    &credential.secret,
-                )?,
-                if credential.permissions.allows_owner() {
-                    "  (keep private)"
-                } else {
-                    ""
-                },
-            ))
-        })
-        .collect::<Result<Vec<_>, tailsurf::stream_url::StreamLinkError>>()?;
-    if matches!(created.visibility, Visibility::Public) {
-        links.push((
-            "Public",
-            LinkPermissions::read(),
-            public_resource_url(web_origin, &created.stream_id, created.kind)?,
-            "  (public)",
-        ));
-    }
     if !links.is_empty() {
         println!();
-        links.sort_by_key(|(_, permissions, _, _)| permission_rank(*permissions));
         let width = links
             .iter()
-            .map(|(label, _, _, _)| label.len())
+            .map(|(label, _, _)| label.len())
             .max()
             .unwrap_or(0);
-        for (label, permissions, url, suffix) in &links {
+        for (label, permissions, url) in &links {
             let permission = permission_label(*permissions);
+            let suffix = if permissions.allows_owner() {
+                "  (keep private)"
+            } else if url.fragment().is_none() {
+                "  (public)"
+            } else {
+                ""
+            };
             println!("  {label:<width$}  {permission:<10}  {url}{suffix}");
         }
         println!();
